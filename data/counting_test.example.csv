@@ -1,0 +1,4 @@
+video,exercise,expected_reps
+raw/test_squat_01.mp4,squat,12
+raw/test_pompe_01.mp4,pushup,10
+raw/test_fente_01.mp4,lunge,8

@@ -1,0 +1,56 @@
+# Configuration de la pompe. Caméra recommandée : de profil, au niveau du sol.
+name: pushup
+display_name: Pompe
+camera_view: "de profil, caméra au niveau du sol"
+primary_metric: elbow
+required_landmarks: [11, 12, 13, 14, 15, 16, 23, 24, 27, 28]
+
+state_machine:
+  up: 150
+  down: 90
+  rise: 100
+  hysteresis: 5
+  min_rep_duration: 0.5
+  min_partial_drop: 25
+  partial_label: "Amplitude incomplète"
+  partial_message: "Descends la poitrine plus bas"
+
+display_angles: [elbow, alignment, shoulder]
+
+rules:
+  - id: hips_sagging
+    label: "Bassin affaissé"
+    message: "Garde le corps aligné : remonte le bassin"
+    scope: frame
+    states: [HAUT, DESCENTE, BAS, REMONTEE]
+    view: side
+    when:
+      - {metric: alignment, op: "<", value: 160}
+      - {metric: hip_offset, op: "<", value: 0}
+    critical: true
+
+  - id: hips_too_high
+    label: "Fesses trop hautes"
+    message: "Garde le corps aligné : baisse les fesses"
+    scope: frame
+    states: [HAUT, DESCENTE, BAS, REMONTEE]
+    view: side
+    when:
+      - {metric: alignment, op: "<", value: 160}
+      - {metric: hip_offset, op: ">", value: 0}
+    critical: true
+
+  # Angle hanche–épaule–coude au point bas : des coudes très écartés
+  # apparaissent, de profil, presque à la verticale de l'épaule.
+  # Estimation 2D moins fiable : règle non critique, à valider en test.
+  - id: elbows_flared
+    label: "Coudes trop ouverts"
+    message: "Rapproche les coudes du corps"
+    scope: frame
+    states: [BAS]
+    view: side
+    when:
+      - {metric: shoulder, op: ">", value: 80}
+    critical: false
+
+ml_features: [elbow, alignment, hip_offset, shoulder, trunk_inclination]

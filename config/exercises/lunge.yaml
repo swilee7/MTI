@@ -1,0 +1,61 @@
+# Configuration de la fente. Caméra recommandée : de profil
+# (de face pour contrôler l'équilibre latéral).
+name: lunge
+display_name: Fente
+camera_view: "de profil (ou de face pour l'équilibre latéral)"
+primary_metric: front_knee    # genou de la jambe avant (hanche la plus fléchie)
+required_landmarks: [11, 12, 23, 24, 25, 26, 27, 28]
+
+state_machine:
+  up: 160
+  down: 105
+  rise: 115
+  hysteresis: 5
+  min_rep_duration: 0.6
+  min_partial_drop: 25
+  partial_label: "Fente trop courte"
+  partial_message: "Descends jusqu'à 90° au genou avant"
+
+display_angles: [front_knee, back_knee, trunk_inclination]
+
+rules:
+  - id: knee_over_toe
+    label: "Genou avant au-delà du pied"
+    message: "Recule le genou"
+    scope: frame
+    states: [DESCENTE, BAS, REMONTEE]
+    view: side
+    when:
+      - {metric: front_knee_over_toe, op: ">", value: 0.05}
+    critical: true
+
+  - id: too_deep
+    label: "Angle du genou avant éloigné de 90°"
+    message: "Ne descends pas aussi bas : vise 90°"
+    scope: rep
+    states: [BAS]
+    when:
+      - {metric: front_knee, agg: min, op: "<", value: 70}
+    critical: true
+
+  - id: trunk_lean
+    label: "Buste penché"
+    message: "Garde le buste droit"
+    scope: frame
+    states: [DESCENTE, BAS, REMONTEE]
+    view: side
+    when:
+      - {metric: trunk_inclination, op: ">", value: 25}
+    critical: true
+
+  - id: lateral_imbalance
+    label: "Déséquilibre latéral"
+    message: "Stabilise ton bassin"
+    scope: frame
+    states: [DESCENTE, BAS, REMONTEE]
+    view: front
+    when:
+      - {metric: lateral_tilt, op: ">", value: 10}
+    critical: true
+
+ml_features: [front_knee, back_knee, hip, trunk_inclination, front_knee_over_toe, lateral_tilt]

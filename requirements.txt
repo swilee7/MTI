@@ -1,0 +1,18 @@
+# Python 3.10 – 3.12 (MediaPipe 0.10.21). Versions figées pour la reproductibilité (ENF-10).
+mediapipe==0.10.21
+opencv-contrib-python==4.11.0.86
+numpy==1.26.4
+pandas==3.0.6
+scikit-learn==1.9.1
+xgboost==3.2.0
+pyyaml>=6.0
+joblib>=1.3
+matplotlib>=3.8
+plotly>=5.20
+streamlit==1.60.0
+streamlit-webrtc==0.79.1
+av==18.1.1
+pillow>=10.1
+pytest>=8.0
+# Optionnel : alertes vocales hors ligne (EF-15)
+# pyttsx3>=2.90

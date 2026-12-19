@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+outputs/
+# Vidéos brutes : jamais versionnées (RGPD / loi 09-08)
+data/raw/
+*.mp4
+*.avi
+*.mov
+# Modèles MediaPipe téléchargés
+models/*.task

@@ -1,0 +1,53 @@
+# Configuration du squat (EF-08, EF-10, EF-19).
+# Caméra recommandée : de profil pour la profondeur, le buste et les talons ;
+# de face pour détecter le valgus (genoux qui rentrent).
+name: squat
+display_name: Squat
+camera_view: "de profil (ou de face pour le contrôle des genoux)"
+primary_metric: knee          # angle qui pilote la machine à états
+required_landmarks: [11, 12, 23, 24, 25, 26, 27, 28]
+
+state_machine:
+  up: 160                     # HAUT  <-> DESCENTE
+  down: 90                    # DESCENTE -> BAS
+  rise: 100                   # BAS -> REMONTÉE
+  hysteresis: 5               # on quitte HAUT sous (up - hysteresis)
+  min_rep_duration: 0.6       # s : en dessous, mouvement parasite
+  min_partial_drop: 25        # ° : descente minimale pour signaler une demi-répétition
+  partial_label: "Descente insuffisante"
+  partial_message: "Descends plus bas"
+
+display_angles: [knee, hip, trunk_inclination]
+
+rules:
+  - id: trunk_forward
+    label: "Buste trop penché"
+    message: "Redresse le buste"
+    scope: frame
+    states: [DESCENTE, BAS, REMONTEE]
+    view: side
+    when:
+      - {metric: trunk_inclination, op: ">", value: 45}
+    critical: true
+
+  - id: knee_valgus
+    label: "Genoux qui rentrent"
+    message: "Pousse les genoux vers l'extérieur"
+    scope: frame
+    states: [DESCENTE, BAS, REMONTEE]
+    view: front
+    when:
+      - {metric: knee_valgus_ratio, op: "<", value: 0.8}
+    critical: true
+
+  - id: heel_lift
+    label: "Talons décollés"
+    message: "Garde les talons au sol"
+    scope: frame
+    states: [DESCENTE, BAS, REMONTEE]
+    view: side
+    when:
+      - {metric: heel_lift, op: ">", value: 0.05}
+    critical: true
+
+ml_features: [knee, hip, trunk_inclination, knee_valgus_ratio, heel_lift]

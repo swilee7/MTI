@@ -1,0 +1,7 @@
+video,person_id,exercise,label,error_type
+raw/P01_squat_bon_1.mp4,P01,squat,good,
+raw/P01_squat_buste_penche.mp4,P01,squat,bad,trunk_forward
+raw/P02_squat_genoux_rentres.mp4,P02,squat,bad,knee_valgus
+raw/P02_pompe_bonne.mp4,P02,pushup,good,
+raw/P03_pompe_bassin_affaisse.mp4,P03,pushup,bad,hips_sagging
+raw/P03_fente_genou_avant.mp4,P03,lunge,bad,knee_over_toe
