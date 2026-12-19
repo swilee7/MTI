@@ -2,11 +2,15 @@
 __pycache__/
 *.pyc
 .pytest_cache/
-outputs/
+# Résultats des séances (dossier gardé pour les volumes Docker)
+outputs/*
+!outputs/.gitkeep
 # Vidéos brutes : jamais versionnées (RGPD / loi 09-08)
-data/raw/
+data/raw/*
+!data/raw/.gitkeep
 *.mp4
 *.avi
 *.mov
+*.mkv
 # Modèles MediaPipe téléchargés
 models/*.task

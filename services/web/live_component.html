@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; font-family: "Source Sans Pro", system-ui, sans-serif; color: #262730; }
+  .bar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+  button { font: inherit; padding: 6px 16px; border-radius: 6px; border: 1px solid #ccc; background: #fff; cursor: pointer; }
+  button.primary { background: #ff4b4b; border-color: #ff4b4b; color: #fff; }
+  button:disabled { opacity: .45; cursor: default; }
+  label { font-size: 14px; }
+  #view { width: 100%; max-width: 640px; aspect-ratio: 4 / 3; background: #1e1e1e; border-radius: 8px; display: block; object-fit: contain; }
+  #status { font-size: 14px; color: #555; margin: 6px 0; min-height: 20px; }
+  #summary { margin-top: 10px; padding: 10px 14px; background: #f0f2f6; border-radius: 8px; display: none; font-size: 15px; }
+  #summary b { font-size: 17px; }
+  .err { color: #c0392b; }
+  video, canvas { display: none; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <button id="start" class="primary">Démarrer la caméra</button>
+  <button id="skip" disabled>Démarrer sans attendre le cadrage</button>
+  <button id="stop" disabled>Terminer la séance</button>
+  <label><input type="checkbox" id="voice" checked> Alertes vocales</label>
+</div>
+<img id="view" alt="Flux annoté">
+<div id="status">Caméra éteinte.</div>
+<div id="summary"></div>
+<video id="cam" playsinline muted></video>
+<canvas id="cap" width="640" height="480"></canvas>
+
+<script>
+const WS_URL = "__WS_URL__";
+const $ = (id) => document.getElementById(id);
+let ws = null, stream = null, lastUrl = null, pending = false, last = null, announced = false;
+
+function say(text) {
+  if (!$("voice").checked || !("speechSynthesis" in window)) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "fr-FR";
+  window.speechSynthesis.speak(u);
+}
+
+function status(text, isErr) {
+  $("status").textContent = text;
+  $("status").className = isErr ? "err" : "";
+}
+
+function sendFrame() {
+  if (!ws || ws.readyState !== WebSocket.OPEN || pending) return;
+  const v = $("cam"), c = $("cap"), ctx = c.getContext("2d");
+  if (v.readyState < 2) { setTimeout(sendFrame, 50); return; }
+  ctx.save();
+  ctx.translate(c.width, 0);
+  ctx.scale(-1, 1);  // effet miroir
+  ctx.drawImage(v, 0, 0, c.width, c.height);
+  ctx.restore();
+  pending = true;
+  c.toBlob((blob) => blob.arrayBuffer().then((buf) => ws.send(buf)), "image/jpeg", 0.75);
+}
+
+function showSummary(s) {
+  const errs = s.frequent_errors.length
+    ? s.frequent_errors.map(([l, n]) => `${l} (${n})`).join(", ") : "aucune";
+  $("summary").innerHTML =
+    `<b>Bilan : score ${s.score}/100</b><br>` +
+    `${s.total_reps} répétitions, ${s.good_reps} correctes ` +
+    `(${Math.round(s.good_rate * 100)} %), ${s.partial_reps} incomplète(s).<br>` +
+    `Erreurs fréquentes : ${errs}.<br>` +
+    `<i>Cliquez sur « Afficher le bilan détaillé » sous ce cadre pour les courbes et les exports.</i>`;
+  $("summary").style.display = "block";
+}
+
+function cleanup() {
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = null; ws = null; pending = false;
+  $("start").disabled = false; $("skip").disabled = true; $("stop").disabled = true;
+}
+
+$("start").onclick = async () => {
+  $("summary").style.display = "none";
+  announced = false;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
+  } catch (e) {
+    status("Accès à la caméra refusé ou indisponible : " + e.message, true);
+    return;
+  }
+  $("cam").srcObject = stream;
+  await $("cam").play();
+  status("Connexion au service d'analyse…");
+  ws = new WebSocket(WS_URL);
+  ws.binaryType = "blob";
+  ws.onopen = () => { $("start").disabled = true; $("skip").disabled = false; $("stop").disabled = false; };
+  ws.onmessage = (ev) => {
+    if (typeof ev.data !== "string") {
+      if (lastUrl) URL.revokeObjectURL(lastUrl);
+      lastUrl = URL.createObjectURL(ev.data);
+      $("view").src = lastUrl;
+      pending = false;
+      sendFrame();
+      return;
+    }
+    const m = JSON.parse(ev.data);
+    if (m.type === "ready") {
+      status(`Placez-vous corps entier dans l'image (caméra : ${m.camera_view}).`);
+      sendFrame();
+    } else if (m.type === "frame") {
+      last = m;
+      (m.new_alerts || []).forEach(say);
+      status(m.started
+        ? `Série ${m.set}/${m.target_sets} · ${m.total_reps} répétitions (${m.good_reps} correctes)` +
+          (m.objective_reached ? " · Objectif atteint : cliquez sur « Terminer la séance »." : "")
+        : "Vérification du cadrage…");
+      if (m.objective_reached && !announced) { say("Objectif atteint"); announced = true; }
+    } else if (m.type === "summary") {
+      showSummary(m.summary);
+      status("Séance terminée.");
+    } else if (m.type === "error") {
+      pending = false;
+      status(m.message, true);
+      sendFrame();
+    }
+  };
+  ws.onerror = () => status("Impossible de joindre le service d'analyse (" + WS_URL + ").", true);
+  ws.onclose = (ev) => { if (ev.code === 1008) status("Connexion refusée : " + ev.reason, true); cleanup(); };
+};
+
+$("skip").onclick = () => ws && ws.send(JSON.stringify({ type: "start" }));
+$("stop").onclick = () => { if (ws) { ws.send(JSON.stringify({ type: "stop" })); $("stop").disabled = true; } };
+</script>
+</body>
+</html>

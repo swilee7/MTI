@@ -1,0 +1,13 @@
+# mti-api : estimation de posture + correction + service HTTP / WebSocket
+-r core.txt
+mediapipe==0.10.21
+opencv-contrib-python==4.11.0.86
+scikit-learn==1.9.1
+xgboost-cpu==3.2.0
+joblib==1.6.0
+matplotlib==3.11.2
+pillow==12.3.0
+av==18.1.1
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
+python-multipart==0.0.37

@@ -8,7 +8,58 @@ Encadrante : Pr. Aouatif Amine. Équipe : Amine Zaiou, Hicham Abrik, Zouhayr El 
 
 > ⚠️ L'application donne des conseils d'exécution et **ne constitue pas un avis médical**. En cas de douleur, arrêtez l'exercice et consultez un professionnel de santé.
 
-## Installation
+## Démarrage avec Docker (recommandé)
+
+Prérequis : Docker Desktop (Windows / macOS) ou Docker Engine + Compose v2 (Linux).
+
+```bash
+docker compose up -d --build        # construit et démarre l'API et l'interface
+```
+
+Ouvrir **http://localhost:8501**. Pour arrêter : `docker compose down`.
+
+### Architecture : 4 images
+
+```
+             Navigateur (caméra via getUserMedia)
+                │ HTTP :8501          │ WebSocket :8000 (images JPEG ↔ images annotées)
+                ▼                     ▼
+   ┌──────────────────────┐  REST  ┌──────────────────────────────┐
+   │ mti-web  (Streamlit) │──────▶ │ mti-api  (FastAPI+MediaPipe) │
+   │ config, page live,   │        │ posture → angles → états →   │
+   │ import vidéo, bilans │        │ règles + ML → bilan          │
+   └──────────────────────┘        └───────────────┬──────────────┘
+   ┌──────────────────────┐                        │
+   │ mti-trainer (lots)   │──▶ volumes : models/  outputs/  data/  reports/
+   └──────────────────────┘
+   toutes construites sur  mti-core  (Python 3.11 + dépendances communes)
+```
+
+| Image | Rôle | Démarrage |
+|---|---|---|
+| `mti-core` | base commune (Python 3.11, numpy, pandas, pyyaml) | construite avec les autres ; seule : `docker compose --profile base build core` |
+| `mti-api` | le seul service qui exécute MediaPipe : `POST /videos`, `WS /live`, `GET /sessions/{id}`… (doc interactive : http://localhost:8000/docs) | `docker compose up` |
+| `mti-web` | interface Streamlit, sans calcul de posture ; appelle l'API | `docker compose up` |
+| `mti-trainer` | jeu de données, entraînement, recette, tests | `docker compose run --rm trainer <tâche>` |
+
+**Caméra en direct.** C'est le navigateur qui filme et qui envoie les images à l'API par WebSocket : aucun conteneur n'a besoin d'accéder à la webcam, et le mode direct fonctionne aussi sous Windows / macOS. Le navigateur n'envoie l'image suivante qu'après avoir reçu la précédente, ce qui adapte le débit à la machine.
+
+**Confidentialité (ENF-07).** Les ports sont publiés uniquement sur `127.0.0.1`. L'API n'accepte la WebSocket que depuis l'interface (`ALLOWED_ORIGINS`). En direct, aucune image n'est écrite sur disque ; une vidéo importée est supprimée après l'analyse, et seuls la vidéo annotée et le bilan restent dans `outputs/`.
+
+### Tâches par lots (`mti-trainer`)
+
+```bash
+docker compose run --rm trainer test                                              # tests unitaires
+docker compose run --rm trainer dataset --manifest data/raw/manifest.csv --out data/processed
+docker compose run --rm trainer train --data data/processed/squat_reps.csv --exercise squat --error-type
+docker compose run --rm trainer analyze --video data/raw/ma_video.mp4 --exercise squat
+docker compose run --rm trainer counting --manifest data/raw/counting_test.csv
+docker compose run --rm trainer benchmark --video data/raw/test.mp4
+```
+
+Les vidéos se placent dans `data/raw/` (monté en lecture seule). Les modèles entraînés vont dans `models/` et sont pris en compte par l'API au démarrage suivant de chaque séance, sans reconstruire l'image.
+
+## Installation locale (sans Docker)
 
 Python **3.10 à 3.12** (MediaPipe 0.10.21 n'est pas publié pour 3.13+).
 
@@ -16,23 +67,15 @@ Python **3.10 à 3.12** (MediaPipe 0.10.21 n'est pas publié pour 3.13+).
 python -m venv .venv
 # Windows : .venv\Scripts\activate    Linux / macOS : source .venv/bin/activate
 pip install -r requirements.txt
-```
-
-## Utilisation
-
-### Interface web (Streamlit)
-
-```bash
-streamlit run app.py
+uvicorn services.api.main:app --port 8000                # terminal 1 : API
+streamlit run services/web/app.py                        # terminal 2 : interface
 ```
 
 Dans la barre latérale : exercice, séries, répétitions, puis la source :
-* **Caméra en direct** : START, se placer corps entier dans le champ ; l'analyse démarre quand le cadrage est correct pendant 1 s. STOP affiche le bilan.
+* **Caméra en direct** : « Démarrer la caméra », se placer corps entier dans le champ ; l'analyse démarre quand le cadrage est correct pendant 1 s. « Terminer la séance » affiche le résumé, puis « Afficher le bilan détaillé » donne les courbes et les exports.
 * **Vidéo importée** (MP4, AVI, MOV, MKV) : « Analyser la vidéo », puis vidéo annotée, bilan et exports.
 
-L'interface n'écoute que sur `localhost` (`.streamlit/config.toml`) et WebRTC est configuré sans serveur STUN/TURN : aucune image ne quitte la machine (ENF-07).
-
-### Application de bureau (fenêtre OpenCV)
+### Application de bureau (fenêtre OpenCV, hors Docker)
 
 ```bash
 python -m coach.cli --mode direct --exercise squat --sets 3 --reps 12
@@ -64,14 +107,22 @@ coach/
   state_machine/  machine à états HAUT → DESCENTE → BAS → REMONTÉE, mémoire de répétition
   rules/          moteur de règles déclaratives (anti-rebond, agrégats par répétition)
   ml/             caractéristiques, extraction du jeu de données, entraînement, classifieur
-  ui/             surimpression, alertes sonores, interface Streamlit
+  ui/             surimpression, alertes sonores (application de bureau)
   evaluation/     recette : précision du comptage, FPS et latence
   pipeline.py     enchaînement image par image (diagramme de séquence)
   correction.py   décision règles + ML
   session.py      séries, historique, bilan, score
   report.py       exports CSV / JSON / Markdown / courbe
+  cli.py          application de bureau
+services/
+  api/            mti-api : FastAPI, WebSocket /live, analyse vidéo, séances
+  web/            mti-web : Streamlit + composant caméra (HTML/JS)
+  trainer/        mti-trainer : point d'entrée des tâches par lots
+docker/Dockerfile Dockerfile multi-étapes (core → api / web / trainer)
+docker-compose.yml
+requirements/     dépendances par image (core, api, web, trainer)
 config/exercises/ un fichier YAML par exercice (seuils, règles, messages)
-tests/            tests unitaires (pytest), squelettes synthétiques
+tests/            tests unitaires (pytest), squelettes synthétiques, tests de l'API
 ```
 
 ## Ajouter ou régler un exercice (EF-19)
@@ -121,7 +172,7 @@ Les seuils actuels sont des valeurs de départ issues du cahier des charges et d
 ## Recette (section 14)
 
 ```bash
-python -m pytest                                                     # tests unitaires
+python -m pytest                                                     # tests unitaires (ou : docker compose run --rm trainer test)
 python -m coach.evaluation.counting --manifest data/counting_test.csv   # comptage ≥ 95 %
 python -m coach.evaluation.benchmark --video data/raw/test.mp4          # ≥ 20 FPS, alerte ≤ 500 ms
 ```
@@ -132,7 +183,7 @@ python -m coach.evaluation.benchmark --video data/raw/test.mp4          # ≥ 20
 
 | Exigence | Implémentation |
 |---|---|
-| EF-00 à EF-02 | `acquisition/sources.py`, CLI `--mode`, Streamlit « Source » |
+| EF-00 à EF-02 | `services/web` « Source », `WS /live` et `POST /videos` de `services/api`, `acquisition/sources.py` |
 | EF-03 | `acquisition/framing.py` (visibilité > 0,5, distance, luminosité) |
 | EF-04, EF-05 | `pose/estimator.py`, `pose/smoothing.py` (EMA sur les points + moyenne glissante sur 5 images) |
 | EF-06, EF-07 | `angles/metrics.py` |
@@ -140,11 +191,12 @@ python -m coach.evaluation.benchmark --video data/raw/test.mp4          # ≥ 20
 | EF-10 | `rules/engine.py` + `config/exercises/*.yaml` |
 | EF-11, EF-12 | `ml/train.py`, `ml/classifier.py` (`--error-type` pour le multi-classes) |
 | EF-13, EF-14 | `ui/overlay.py` |
-| EF-15 | `ui/audio.py` (CLI `--audio`) |
-| EF-16 à EF-18 | `session.py`, `report.py`, Streamlit (téléchargements) |
+| EF-15 | synthèse vocale du navigateur (page live), `ui/audio.py` (CLI `--audio`) |
+| EF-16 à EF-18 | `session.py`, `report.py`, `GET /sessions/{id}/files/…`, téléchargements de l'interface |
 | EF-19 | fichiers YAML validés par `config.py` |
-| ENF-07 | traitement local, WebRTC sans STUN, Streamlit sur `localhost` |
-| ENF-09, ENF-10 | tests `pytest`, `requirements.txt` figé, graine 42 |
+| ENF-07 | traitement local, ports sur `127.0.0.1`, origines WebSocket filtrées, vidéos brutes supprimées |
+| ENF-08 | images Docker (Linux), utilisables sous Windows / macOS / Linux |
+| ENF-09, ENF-10 | tests `pytest`, `requirements/` figés, graine 42, images Docker reproductibles |
 
 ## Limites connues
 

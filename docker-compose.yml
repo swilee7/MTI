@@ -1,0 +1,56 @@
+# Orchestration du coach sportif virtuel.
+#
+#   docker compose up -d --build            interface : http://localhost:8501
+#   docker compose run --rm trainer test    tâches par lots (voir README)
+#   docker compose --profile base build core   construire aussi l'image mti-core seule
+#
+# Ports publiés uniquement sur 127.0.0.1 : rien n'est accessible depuis le réseau (ENF-07).
+name: mti
+
+x-build: &build
+  context: .
+  dockerfile: docker/Dockerfile
+
+services:
+  core:
+    build: { <<: *build, target: core }
+    image: mti-core:latest
+    profiles: ["base"]
+
+  api:
+    build: { <<: *build, target: api }
+    image: mti-api:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      ALLOWED_ORIGINS: "http://localhost:8501,http://127.0.0.1:8501"
+      VIDEO_WORKERS: "1"
+      MAX_UPLOAD_MB: "500"
+    volumes:
+      - ./models:/app/models:ro
+      - ./outputs:/app/outputs
+
+  web:
+    build: { <<: *build, target: web }
+    image: mti-web:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8501:8501"
+    environment:
+      API_URL: "http://api:8000"              # depuis le conteneur web
+      PUBLIC_API_URL: "http://localhost:8000"  # depuis le navigateur (flux caméra)
+    depends_on:
+      api:
+        condition: service_healthy
+
+  trainer:
+    build: { <<: *build, target: trainer }
+    image: mti-trainer:latest
+    profiles: ["tools"]
+    volumes:
+      - ./data/raw:/app/data/raw:ro
+      - ./data/processed:/app/data/processed
+      - ./models:/app/models
+      - ./reports:/app/reports
+      - ./outputs:/app/outputs

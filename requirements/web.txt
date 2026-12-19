@@ -1,0 +1,4 @@
+# mti-web : interface uniquement (pas de MediaPipe)
+-r core.txt
+streamlit==1.60.0
+plotly==7.2.0

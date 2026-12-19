@@ -1,0 +1,5 @@
+# mti-core : base commune (aucune dépendance lourde)
+numpy==1.26.4
+pandas==3.0.6
+pyyaml==6.0.5
+requests==2.34.2
