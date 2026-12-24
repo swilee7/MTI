@@ -3,7 +3,7 @@
 #
 #   core     -> mti-core     Python 3.11 + dépendances légères (base des autres)
 #   api      -> mti-api      MediaPipe + pipeline d'analyse (FastAPI, port 8000)
-#   web      -> mti-web      interface Streamlit (port 8501), sans MediaPipe
+#   web      -> mti-web      interface React compilée, servie par nginx (port 8501)
 #   trainer  -> mti-trainer  jeu de données, entraînement, recette, tests
 #
 # Le code est copié en dernier dans chaque image : modifier le code ne
@@ -30,6 +30,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 COPY requirements/api.txt requirements/
 RUN pip install -r requirements/api.txt
+# Modèle « rapide » : sinon MediaPipe le télécharge au premier usage, ce que l'utilisateur non root ne peut pas faire
+RUN python -c "from mediapipe.python.solutions.download_utils import download_oss_model as d; d('mediapipe/modules/pose_landmark/pose_landmark_lite.tflite')"
 
 # ---------------------------------------------------------------- api
 FROM api-deps AS api
@@ -45,20 +47,19 @@ HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
 CMD ["uvicorn", "services.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
 
 # ---------------------------------------------------------------- web
-FROM core AS web
-COPY requirements/web.txt requirements/
-RUN pip install -r requirements/web.txt
-COPY services/__init__.py services/
-COPY services/web/ services/web/
-COPY .streamlit/ .streamlit/
-RUN chown -R coach:coach /app
-USER coach
+FROM node:24-alpine AS web-build
+WORKDIR /web
+COPY services/web/package.json services/web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY services/web/ ./
+RUN npm run typecheck && npm run build
+
+FROM nginxinc/nginx-unprivileged:1.29-alpine AS web
+COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=web-build /web/dist /usr/share/nginx/html
 EXPOSE 8501
-HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=4)"
-# Dans le conteneur, Streamlit écoute sur toutes les interfaces : c'est le
-# docker-compose qui limite la publication du port à 127.0.0.1 (ENF-07).
-CMD ["streamlit", "run", "services/web/app.py", "--server.address=0.0.0.0", "--server.port=8501", "--server.headless=true"]
+HEALTHCHECK --interval=15s --timeout=5s --start-period=5s --retries=3 \
+  CMD wget -qO /dev/null http://127.0.0.1:8501/ || exit 1
 
 # ---------------------------------------------------------------- trainer
 FROM api-deps AS trainer

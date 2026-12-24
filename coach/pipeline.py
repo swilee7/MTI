@@ -4,7 +4,7 @@ acquisition → estimation de posture → lissage → angles → machine à éta
 → correction (règles + ML) → retour utilisateur → enregistrement.
 
 Le même pipeline sert pour la caméra en direct, la vidéo importée,
-l'interface Streamlit et l'extraction du jeu de données.
+l'interface web et l'extraction du jeu de données.
 """
 from __future__ import annotations
 
@@ -28,7 +28,8 @@ from coach.ui.overlay import OverlayData, render
 
 BANNER_DURATION = 1.5  # s d'affichage du retour après une répétition
 FRAMING_HOLD = 1.0     # s de cadrage correct avant de démarrer (mode direct)
-LOGGED_METRICS = ("knee", "hip", "elbow", "trunk_inclination", "alignment", "front_knee", "frontal_ratio")
+LOGGED_METRICS = ("knee", "hip", "elbow", "trunk_inclination", "alignment", "front_knee", "frontal_ratio",
+                  "arm_raise", "arm_extension", "leg_raise")
 
 
 @dataclass
@@ -42,6 +43,7 @@ class FrameResult:
     messages: list[str] = field(default_factory=list)
     new_alerts: list[str] = field(default_factory=list)
     framing: FramingStatus | None = None
+    notice: tuple[str, bool] | None = None  # (retour après répétition, positif ?)
 
 
 class CoachPipeline:
@@ -55,6 +57,7 @@ class CoachPipeline:
         smoothing_window: int = 5,
         vis_threshold: float = 0.5,
         draw: bool = True,
+        hud: bool = True,
         on_rep: Callable[[RepBuffer, RepEvent, RepVerdict], None] | None = None,
     ):
         self.exercise = exercise
@@ -67,6 +70,7 @@ class CoachPipeline:
         self.buffer = RepBuffer()
         self.vis_threshold = vis_threshold
         self.draw = draw
+        self.hud = hud
         self.on_rep = on_rep
         self.started = not require_framing
         self._framing_ok_since: float | None = None
@@ -165,6 +169,9 @@ class CoachPipeline:
 
         # 10. Affichage
         image = None
+        notice = None
+        if self._banner and t - self._banner[2] <= BANNER_DURATION:
+            notice = self._banner[:2]
         if self.draw and frame is not None:
             banner = None
             if self._banner and t - self._banner[2] <= BANNER_DURATION:
@@ -186,7 +193,7 @@ class CoachPipeline:
                 metrics=metrics, display_angles=self.exercise.display_angles,
                 messages=messages,
                 banner=banner[0] if banner else None, banner_good=banner[1] if banner else True,
-                framing=framing_msgs, fps=self._fps,
+                framing=framing_msgs, fps=self._fps, hud=self.hud,
             ))
 
-        return FrameResult(image, lm, metrics, state, event, verdict, messages, new_alerts, framing)
+        return FrameResult(image, lm, metrics, state, event, verdict, messages, new_alerts, framing, notice)

@@ -1,6 +1,6 @@
 # Coach sportif virtuel par estimation de posture
 
-Application qui filme un utilisateur pendant un squat, une pompe ou une fente, **compte ses répétitions** et **signale en temps réel les mauvaises postures**, puis produit un **bilan de séance**.
+Application qui filme un utilisateur pendant six exercices (squat, fente, pompe, élévation latérale du bras, élévation latérale de la jambe, extension arrière du bras), **compte ses répétitions** et **signale en temps réel les mauvaises postures**, puis produit un **bilan de séance**.
 Pipeline : OpenCV → MediaPipe Pose (33 points) → lissage → angles articulaires → machine à états → règles biomécaniques + classifieur ML → retour visuel → bilan CSV.
 
 Projet académique – ENSA Kénitra, filière Génie Informatique, 2026–2027.
@@ -22,10 +22,10 @@ Ouvrir **http://localhost:8501**. Pour arrêter : `docker compose down`.
 
 ```
              Navigateur (caméra via getUserMedia)
-                │ HTTP :8501          │ WebSocket :8000 (images JPEG ↔ images annotées)
-                ▼                     ▼
-   ┌──────────────────────┐  REST  ┌──────────────────────────────┐
-   │ mti-web  (Streamlit) │──────▶ │ mti-api  (FastAPI+MediaPipe) │
+                │ HTTP + WebSocket :8501 (images JPEG ↔ images annotées)
+                ▼
+   ┌──────────────────────┐  /api  ┌──────────────────────────────┐
+   │ mti-web (React+nginx)│──────▶ │ mti-api  (FastAPI+MediaPipe) │
    │ config, page live,   │        │ posture → angles → états →   │
    │ import vidéo, bilans │        │ règles + ML → bilan          │
    └──────────────────────┘        └───────────────┬──────────────┘
@@ -39,7 +39,7 @@ Ouvrir **http://localhost:8501**. Pour arrêter : `docker compose down`.
 |---|---|---|
 | `mti-core` | base commune (Python 3.11, numpy, pandas, pyyaml) | construite avec les autres ; seule : `docker compose --profile base build core` |
 | `mti-api` | le seul service qui exécute MediaPipe : `POST /videos`, `WS /live`, `GET /sessions/{id}`… (doc interactive : http://localhost:8000/docs) | `docker compose up` |
-| `mti-web` | interface Streamlit, sans calcul de posture ; appelle l'API | `docker compose up` |
+| `mti-web` | interface React compilée, servie par nginx, qui relaie `/api` (HTTP et WebSocket) vers l'API | `docker compose up` |
 | `mti-trainer` | jeu de données, entraînement, recette, tests | `docker compose run --rm trainer <tâche>` |
 
 **Caméra en direct.** C'est le navigateur qui filme et qui envoie les images à l'API par WebSocket : aucun conteneur n'a besoin d'accéder à la webcam, et le mode direct fonctionne aussi sous Windows / macOS. Le navigateur n'envoie l'image suivante qu'après avoir reçu la précédente, ce qui adapte le débit à la machine.
@@ -68,12 +68,14 @@ python -m venv .venv
 # Windows : .venv\Scripts\activate    Linux / macOS : source .venv/bin/activate
 pip install -r requirements.txt
 uvicorn services.api.main:app --port 8000                # terminal 1 : API
-streamlit run services/web/app.py                        # terminal 2 : interface
+
+cd services/web && npm install && npm run dev            # terminal 2 : interface (Node.js 20.19+), http://localhost:8501
 ```
 
-Dans la barre latérale : exercice, séries, répétitions, puis la source :
-* **Caméra en direct** : « Démarrer la caméra », se placer corps entier dans le champ ; l'analyse démarre quand le cadrage est correct pendant 1 s. « Terminer la séance » affiche le résumé, puis « Afficher le bilan détaillé » donne les courbes et les exports.
-* **Vidéo importée** (MP4, AVI, MOV, MKV) : « Analyser la vidéo », puis vidéo annotée, bilan et exports.
+Trois pages :
+* **Séance** : choisir l'exercice et l'objectif, « Démarrer la séance », se placer corps entier dans le champ ; l'analyse démarre quand le cadrage est correct pendant 1 s. « Terminer la séance » affiche le score, puis « Voir le bilan » donne les courbes et les exports.
+* **Vidéo** (MP4, AVI, MOV, MKV) : « Analyser la vidéo », puis vidéo annotée, bilan et exports.
+* **Historique** : tous les bilans enregistrés.
 
 ### Application de bureau (fenêtre OpenCV, hors Docker)
 
@@ -94,6 +96,8 @@ Résultats dans `outputs/<date>_<exercice>/` : `annotated.mp4`, `reps.csv`, `fra
 | Squat | de profil | de face pour le contrôle des genoux (valgus) |
 | Pompe | de profil, caméra au sol | |
 | Fente | de profil | de face pour l'équilibre latéral |
+| Élévation latérale du bras ou de la jambe | de face | un côté à la fois, gauche ou droit |
+| Extension arrière du bras | de profil | du côté du bras qui travaille, sinon il est caché par le corps |
 
 Chaque règle déclare la vue dans laquelle elle est fiable (`view: side|front`). La vue est détectée automatiquement (largeur des épaules / longueur du torse) et une règle n'est évaluée que dans sa vue.
 
@@ -116,11 +120,11 @@ coach/
   cli.py          application de bureau
 services/
   api/            mti-api : FastAPI, WebSocket /live, analyse vidéo, séances
-  web/            mti-web : Streamlit + composant caméra (HTML/JS)
+  web/            mti-web : React, TypeScript, Vite, Tailwind CSS
   trainer/        mti-trainer : point d'entrée des tâches par lots
-docker/Dockerfile Dockerfile multi-étapes (core → api / web / trainer)
+docker/           Dockerfile multi-étapes (core → api / trainer, web), nginx.conf
 docker-compose.yml
-requirements/     dépendances par image (core, api, web, trainer)
+requirements/     dépendances Python par image (core, api, trainer)
 config/exercises/ un fichier YAML par exercice (seuils, règles, messages)
 tests/            tests unitaires (pytest), squelettes synthétiques, tests de l'API
 ```
@@ -142,9 +146,11 @@ Tout est dans `config/exercises/<nom>.yaml` : métrique principale, seuils de la
   critical: true                       # critique = répétition marquée incorrecte
 ```
 
-Métriques disponibles : `knee`, `hip`, `elbow`, `shoulder`, `alignment` (et leurs variantes `_left` / `_right`), `trunk_inclination`, `hip_offset`, `knee_valgus_ratio`, `heel_lift`, `front_knee`, `back_knee`, `front_knee_over_toe`, `lateral_tilt`, `frontal_ratio`. Le fichier est validé au chargement (métrique inconnue, seuils incohérents…).
+Métriques disponibles : `knee`, `hip`, `elbow`, `shoulder`, `alignment` (et leurs variantes `_left` / `_right`), `trunk_inclination`, `hip_offset`, `knee_valgus_ratio`, `heel_lift`, `front_knee`, `back_knee`, `front_knee_over_toe`, `lateral_tilt`, `frontal_ratio`, `arm_raise`, `arm_elbow`, `shoulder_hike`, `arm_extension`, `leg_raise`, `leg_knee`. Le fichier est validé au chargement (métrique inconnue, seuils incohérents…).
 
 Les seuils actuels sont des valeurs de départ issues du cahier des charges et de la littérature. Ils **doivent être ajustés sur les vidéos de test et validés avec un professionnel du sport** (analyse des risques).
+
+Si l'angle **augmente** pendant l'effort (élévations), ajouter `direction: increase` dans `state_machine` : les seuils vérifient alors `up < rise < down`. `phase_labels` renomme les phases affichées, `category` et `description` alimentent l'interface, et `ml_keypoints: false` rend le classifieur indépendant du côté travaillé.
 
 ## Comptage et décision
 
@@ -169,6 +175,32 @@ Les seuils actuels sont des valeurs de départ issues du cahier des charges et d
    Le modèle est enregistré dans `models/<exercice>.pkl` et utilisé automatiquement ; le rapport va dans `reports/train_<exercice>.json`. Le notebook `notebooks/evaluation.ipynb` présente les résultats (livrable L4).
 5. Supprimer les vidéos brutes à la fin du projet, sauf accord explicite.
 
+### Jeux de données publics REHAB
+
+Les trois exercices ajoutés s'appuient sur deux jeux annotés avec un kinésithérapeute, à **usage académique non commercial** :
+
+* **REHAB24-6** : 10 personnes, vidéos. Černek, Sedmidubsky, Budikova, *REHAB24-6: Physical Therapy Dataset for Analyzing Pose Estimation Methods*, SISAP 2024. https://doi.org/10.5281/zenodo.13305825
+* **REHAB26-ViewAngles** : 5 personnes, points MediaPipe. Jánošová, Lang, Budikova, Sedmidubsky, *Impact of Patient Orientation in Single- and Multi-View Camera Environments for AI-based Rehabilitation Monitoring*, 2026. https://doi.org/10.48550/arXiv.2609.35726
+
+Télécharger les fichiers depuis Zenodo dans deux dossiers (de préférence hors OneDrive : 3,4 Go), puis :
+
+```bash
+python -m coach.ml.rehab pose  --rehab24 DOSSIER24 --workers 4      # vidéos → points MediaPipe
+python -m coach.ml.rehab build --rehab24 DOSSIER24 --rehab26 DOSSIER26 --out data/processed/rehab
+python -m coach.ml.train --data data/processed/rehab/shoulder_extension_reps.csv --exercise shoulder_extension --error-type
+```
+
+Résultats dans la vue conseillée, comparés à l'avis du kinésithérapeute :
+
+| Exercice | Répétitions comptées | Bonnes signalées à tort (règles) | Mauvaises détectées (règles) |
+|---|---|---|---|
+| Élévation latérale du bras | 716 / 728 (98 %) | 2 % | 12 % |
+| Élévation latérale de la jambe | 59 / 59 | 6 % | 71 % |
+| Extension arrière du bras | 121 / 152 (80 %) | 0 % | 32 % |
+| Squat (seuils d'origine) | 319 / 400 (80 %) | **94 %** | 95 % |
+
+Les seuils des nouveaux exercices ont été réglés sur ces mêmes données : ces chiffres sont donc optimistes. Pour l'extension du bras, un modèle est fourni (`models/shoulder_extension.pkl`) : F1 = 0,82 sur une personne jamais vue, 5 personnes en tout, sous l'objectif de 0,85. Les modèles des autres exercices ne sont pas fournis, faute de résultats suffisants. Rien n'indique si des personnes figurent dans les deux jeux.
+
 ## Recette (section 14)
 
 ```bash
@@ -183,7 +215,7 @@ python -m coach.evaluation.benchmark --video data/raw/test.mp4          # ≥ 20
 
 | Exigence | Implémentation |
 |---|---|
-| EF-00 à EF-02 | `services/web` « Source », `WS /live` et `POST /videos` de `services/api`, `acquisition/sources.py` |
+| EF-00 à EF-02 | `services/web` pages Séance et Vidéo, `WS /live` et `POST /videos` de `services/api`, `acquisition/sources.py` |
 | EF-03 | `acquisition/framing.py` (visibilité > 0,5, distance, luminosité) |
 | EF-04, EF-05 | `pose/estimator.py`, `pose/smoothing.py` (EMA sur les points + moyenne glissante sur 5 images) |
 | EF-06, EF-07 | `angles/metrics.py` |
@@ -198,8 +230,13 @@ python -m coach.evaluation.benchmark --video data/raw/test.mp4          # ≥ 20
 | ENF-08 | images Docker (Linux), utilisables sous Windows / macOS / Linux |
 | ENF-09, ENF-10 | tests `pytest`, `requirements/` figés, graine 42, images Docker reproductibles |
 
+## Crédits de l'interface
+
+Thème [Lime Frost](https://21st.dev/@serafimcloud/themes/lime-frost) (@serafimcloud) et composant [Radial Progress](https://21st.dev/@infiniterraetincelle/components/radial-progress) (PrequelUI Animate, licence MIT), adaptés. Polices Inter et Barlow Condensed, servies localement.
+
 ## Limites connues
 
+* **Squat : les seuils d'origine sont trop stricts.** Sur les données REHAB, 94 % des squats jugés corrects par le kinésithérapeute sont signalés, surtout par « Talons décollés » (0,05) et « Buste trop penché » (45°).
 * Caméra 2D unique : la profondeur est estimée. Le valgus et l'équilibre latéral ne sont mesurables que de face ; la hauteur des talons, le genou avant et la position des coudes seulement de profil.
 * La règle « coudes trop ouverts » (pompe) est une approximation 2D, marquée non critique.
 * Les tests unitaires utilisent des squelettes synthétiques : ils vérifient la logique mais **pas** la précision sur de vraies vidéos. Les objectifs O1 à O3 se mesurent avec les scripts de recette, sur les données réelles de l'équipe.

@@ -56,7 +56,7 @@ def extract_rep_features(buf: RepBuffer, exercise: ExerciseConfig, aspect: float
     feats["amplitude"] = mx - mn if not np.isnan(mn) else np.nan
     feats["duration"] = buf.duration
     if primary.size and not np.all(np.isnan(primary)) and buf.duration > 0:
-        i_min = int(np.nanargmin(primary))
+        i_min = int(np.nanargmin(exercise.state_machine.sign * primary))  # point d'effort maximal
         feats["descent_ratio"] = (buf.times[i_min] - buf.times[0]) / buf.duration
     else:
         i_min = None
@@ -66,6 +66,8 @@ def extract_rep_features(buf: RepBuffer, exercise: ExerciseConfig, aspect: float
         diff = np.abs(buf.series(f"{joint}_left") - buf.series(f"{joint}_right"))
         feats[f"sym_{joint}"] = _stats(diff)[2]
 
+    if not exercise.ml_keypoints:
+        return feats
     if i_min is not None and buf.landmarks:
         feats.update(normalized_keypoints(buf.landmarks[i_min], aspect))
     else:
@@ -77,5 +79,6 @@ def feature_names(exercise: ExerciseConfig) -> list[str]:
     """Ordre de référence des colonnes (identique à extract_rep_features)."""
     names = [f"{m}_{s}" for m in exercise.ml_features for s in ("min", "max", "mean", "std")]
     names += ["amplitude", "duration", "descent_ratio", "sym_knee", "sym_hip", "sym_elbow"]
-    names += [f"kp{i}_{c}" for i in L.FEATURE_POINTS for c in "xy"]
+    if exercise.ml_keypoints:
+        names += [f"kp{i}_{c}" for i in L.FEATURE_POINTS for c in "xy"]
     return names

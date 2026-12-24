@@ -6,6 +6,7 @@ Routes :
     POST /videos                        analyse d'une vidéo importée (tâche de fond)
     GET  /sessions?kind=live|video      séances enregistrées, la plus récente d'abord
     GET  /sessions/{id}                 état, progression et bilan
+    GET  /sessions/{id}/detail          répétitions et courbe d'angle (JSON, pour l'interface)
     GET  /sessions/{id}/files/{name}    fichiers du bilan (CSV, MP4, PNG, MD, JSON)
     WS   /live                          analyse en direct, image par image
 
@@ -25,6 +26,7 @@ WebSocket sont limitées (variable ``ALLOWED_ORIGINS``).
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import time
@@ -33,6 +35,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import pandas as pd
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
@@ -40,15 +43,17 @@ from fastapi.responses import FileResponse
 from coach import __version__
 from coach.acquisition.sources import VIDEO_EXTENSIONS, VideoFileSource, resize_max_width
 from coach.acquisition.writer import AnnotatedVideoWriter
-from coach.config import list_exercises, load_exercise
+from coach.config import STATES, list_exercises, load_exercise
 from coach.ml.classifier import load_for_exercise
 from coach.pipeline import CoachPipeline
 from coach.pose.estimator import PoseEstimator
 from coach.report import DISCLAIMER, write_report
 from coach.session import SessionManager
+from coach.ui.overlay import STATE_LABELS
 from services.api.sessions import OUTPUTS_DIR, REPORT_FILES, SessionStore
 
 MAX_UPLOAD_MB = int(os.environ.get("MAX_UPLOAD_MB", "500"))
+MAX_CURVE_POINTS = 1200
 ALLOWED_ORIGINS = {
     o.strip() for o in os.environ.get(
         "ALLOWED_ORIGINS", "http://localhost:8501,http://127.0.0.1:8501"
@@ -83,6 +88,11 @@ def exercises() -> list[dict]:
             "camera_view": ex.camera_view,
             "primary_metric": ex.primary_metric,
             "thresholds": {"up": sm.up, "down": sm.down, "rise": sm.rise},
+            "direction": sm.direction,
+            "category": ex.category,
+            "description": ex.description,
+            "phase_labels": {s: ex.phase_labels.get(s, STATE_LABELS[s]) for s in STATES},
+            "checks": [{"label": r.label, "message": r.message, "view": r.view, "critical": r.critical} for r in ex.rules],
             "has_model": load_for_exercise(ex.name) is not None,
         })
     return out
@@ -158,6 +168,33 @@ def session(sid: str) -> dict:
     return store.meta(sid)
 
 
+def _read_csv(path: Path) -> pd.DataFrame:
+    try:
+        return pd.read_csv(path)
+    except (FileNotFoundError, pd.errors.EmptyDataError):
+        return pd.DataFrame()
+
+
+def _records(df: pd.DataFrame) -> list[dict]:
+    """Lignes d'un tableau, sans NaN (non représentable en JSON)."""
+    return json.loads(df.to_json(orient="records", force_ascii=False))
+
+
+@app.get("/sessions/{sid}/detail")
+def session_detail(sid: str) -> dict:
+    if not store.exists(sid):
+        raise HTTPException(404, "Séance introuvable")
+    meta = store.meta(sid)
+    reps = _read_csv(store.dir(sid) / "reps.csv")
+    frames = _read_csv(store.dir(sid) / "frames.csv")
+    primary = _exercise_or_404(meta["exercise"]).primary_metric
+    curve = pd.DataFrame()
+    if primary in frames.columns:
+        step = max(1, len(frames) // MAX_CURVE_POINTS)
+        curve = frames[["t", primary]].iloc[::step].round(3).rename(columns={primary: "angle"})
+    return {"reps": _records(reps), "curve": _records(curve)}
+
+
 @app.get("/sessions/{sid}/files/{name}")
 def session_file(sid: str, name: str):
     if name not in REPORT_FILES or not store.exists(sid):
@@ -170,12 +207,12 @@ def session_file(sid: str, name: str):
 
 # --------------------------------------------------------------------------- direct
 class LiveSession:
-    def __init__(self, exercise: str, sets: int, reps: int, lite: bool, use_ml: bool):
+    def __init__(self, exercise: str, sets: int, reps: int, lite: bool, use_ml: bool, hud: bool = True):
         self.ex = load_exercise(exercise)
         self.session = SessionManager(self.ex.name, sets, reps)
         self.estimator = PoseEstimator(model_complexity=0 if lite else 1)
         classifier = load_for_exercise(self.ex.name) if use_ml else None
-        self.pipeline = CoachPipeline(self.ex, self.session, self.estimator, classifier, require_framing=True)
+        self.pipeline = CoachPipeline(self.ex, self.session, self.estimator, classifier, require_framing=True, hud=hud)
         self.ml = classifier is not None
         self.t0 = time.monotonic()
 
@@ -187,6 +224,7 @@ class LiveSession:
         res = self.pipeline.process(frame, time.monotonic() - self.t0)
         ok, buf = cv2.imencode(".jpg", res.image, [cv2.IMWRITE_JPEG_QUALITY, 75])
         s = self.session
+        angle = res.metrics.get(self.ex.primary_metric, math.nan)
         state = {
             "type": "frame",
             "started": self.pipeline.started,
@@ -195,6 +233,10 @@ class LiveSession:
             "rep_in_set": s.rep_in_set, "target_reps": s.target_reps,
             "total_reps": s.total_reps, "good_reps": s.good_reps,
             "partial_reps": len(s.partials),
+            "angle": None if math.isnan(angle) else round(angle, 1),
+            "person": res.landmarks is not None,
+            "framing": res.framing.messages if res.framing else [],
+            "notice": {"text": res.notice[0], "good": res.notice[1]} if res.notice else None,
             "messages": res.messages,
             "new_alerts": res.new_alerts,
             "objective_reached": s.objective_reached,
@@ -213,6 +255,7 @@ async def live(
     reps: int = 12,
     lite: bool = False,
     use_ml: bool = True,
+    hud: bool = True,
 ):
     origin = ws.headers.get("origin")
     if origin is not None and origin not in ALLOWED_ORIGINS:
@@ -222,7 +265,7 @@ async def live(
         await ws.close(code=1008, reason="exercice inconnu")
         return
     await ws.accept()
-    live_session = await run_in_threadpool(LiveSession, exercise, sets, reps, lite, use_ml)
+    live_session = await run_in_threadpool(LiveSession, exercise, sets, reps, lite, use_ml, hud)
     sid = store.new("live", exercise, sets=sets, reps=reps)
     await ws.send_json({"type": "ready", "session_id": sid, "exercise": live_session.ex.display_name,
                         "camera_view": live_session.ex.camera_view, "ml": live_session.ml, "disclaimer": DISCLAIMER})

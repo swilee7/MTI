@@ -1,0 +1,49 @@
+# Extension de l'épaule : bras tendu vers l'arrière. Caméra de profil.
+# Seuils calés sur REHAB26-ViewAngles (vues à 70–90°).
+name: shoulder_extension
+display_name: Extension arrière du bras
+category: Mobilité
+description: "Debout, reculez un bras tendu derrière vous sans pencher ni tourner le buste."
+camera_view: "de profil, du côté du bras qui travaille"
+primary_metric: arm_extension # > 0 : bras derrière le buste
+required_landmarks: [11, 12, 23, 24, 29, 30, 31, 32]
+
+state_machine:
+  direction: increase
+  up: 16
+  down: 32
+  rise: 28
+  hysteresis: 3
+  min_rep_duration: 0.6
+  min_partial_drop: 8
+  partial_label: "Bras pas assez reculé"
+  partial_message: "Recule davantage le bras"
+phase_labels: {HAUT: Repos, DESCENTE: Recul, BAS: Bras en arrière, REMONTEE: Retour}
+
+display_angles: [arm_extension, arm_elbow, trunk_inclination]
+
+rules:
+  - id: trunk_forward
+    label: "Buste penché"
+    message: "Garde le buste droit"
+    scope: frame
+    states: [DESCENTE, BAS, REMONTEE]
+    view: side
+    when:
+      - {metric: trunk_inclination, op: ">", value: 18}
+    min_frames: 5
+    critical: true
+
+  - id: bent_arm
+    label: "Bras plié"
+    message: "Garde le bras tendu"
+    scope: frame
+    states: [DESCENTE, BAS, REMONTEE]
+    view: side
+    when:
+      - {metric: arm_elbow, op: "<", value: 120}
+    min_frames: 5
+    critical: true
+
+ml_features: [arm_extension, arm_elbow, trunk_inclination, frontal_ratio]
+ml_keypoints: false

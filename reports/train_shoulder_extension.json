@@ -1,0 +1,61 @@
+{
+  "exercise": "shoulder_extension",
+  "model_name": "svm",
+  "threshold": 0.325,
+  "seed": 42,
+  "n_samples": 121,
+  "n_bad": 57,
+  "n_persons": 5,
+  "split_persons": {
+    "train": [
+      "R26-01",
+      "R26-04",
+      "R26-05"
+    ],
+    "val": [
+      "R26-03"
+    ],
+    "test": [
+      "R26-02"
+    ]
+  },
+  "cv": {
+    "logreg": {
+      "f1_mean": 0.7287,
+      "f1_std": 0.1069,
+      "recall_bad_mean": 0.7333
+    },
+    "random_forest": {
+      "f1_mean": 0.7409,
+      "f1_std": 0.1176,
+      "recall_bad_mean": 0.8321
+    },
+    "svm": {
+      "f1_mean": 0.7762,
+      "f1_std": 0.0987,
+      "recall_bad_mean": 0.8298
+    },
+    "xgboost": {
+      "f1_mean": 0.732,
+      "f1_std": 0.1092,
+      "recall_bad_mean": 0.8143
+    }
+  },
+  "test": {
+    "f1": 0.8182,
+    "precision": 0.8182,
+    "recall_bad": 0.8182,
+    "confusion_matrix": [
+      [
+        13,
+        2
+      ],
+      [
+        2,
+        9
+      ]
+    ]
+  },
+  "objective_met": false,
+  "error_type_model": true
+}

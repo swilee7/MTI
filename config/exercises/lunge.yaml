@@ -2,6 +2,8 @@
 # (de face pour contrôler l'équilibre latéral).
 name: lunge
 display_name: Fente
+category: Bas du corps
+description: "Un grand pas en avant, descendez jusqu'à 90° au genou avant, puis remontez."
 camera_view: "de profil (ou de face pour l'équilibre latéral)"
 primary_metric: front_knee    # genou de la jambe avant (hanche la plus fléchie)
 required_landmarks: [11, 12, 23, 24, 25, 26, 27, 28]

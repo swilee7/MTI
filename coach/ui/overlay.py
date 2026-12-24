@@ -14,7 +14,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from coach.pose import landmarks as L
 
-GREEN = (80, 200, 80)
+GREEN = (62, 243, 175)  # vert citron du thème de l'interface (#aff33e)
 RED = (60, 60, 230)
 YELLOW = (40, 200, 240)
 WHITE = (255, 255, 255)
@@ -23,7 +23,8 @@ DARK = (30, 30, 30)
 
 ANGLE_LABELS = {
     "knee": "Genou", "hip": "Hanche", "elbow": "Coude", "shoulder": "Épaule",
-    "alignment": "Alignement", "trunk_inclination": "Tronc", "front_knee": "Genou avant",
+    "alignment": "Alignement", "trunk_inclination": "Tronc", "arm_raise": "Bras", "arm_elbow": "Coude", "shoulder_hike": "Épaule",
+    "arm_extension": "Extension", "leg_raise": "Jambe", "leg_knee": "Genou", "front_knee": "Genou avant",
     "back_knee": "Genou arrière", "lateral_tilt": "Bascule", "hip_offset": "Bassin",
     "knee_valgus_ratio": "Écart genoux", "heel_lift": "Talons", "front_knee_over_toe": "Genou/pied",
 }
@@ -74,6 +75,7 @@ class OverlayData:
     banner_good: bool = True
     framing: list[str] = field(default_factory=list)        # consignes de cadrage
     fps: float | None = None
+    hud: bool = True  # False : squelette et angles seulement (les textes sont affichés par l'interface web)
 
 
 def draw_skeleton(img: np.ndarray, lm: np.ndarray, color, vis_thr: float = 0.5) -> None:
@@ -107,6 +109,9 @@ def render(frame: np.ndarray, lm: np.ndarray | None, d: OverlayData) -> np.ndarr
                 i = li if lm[li, 3] >= lm[ri, 3] else ri
                 if lm[i, 3] >= 0.5:
                     texts.append((int(lm[i, 0] * w) + 8, int(lm[i, 1] * h) - 10, fmt_metric(name, d.metrics[name]), YELLOW, int(18 * s), True))
+
+    if not d.hud:
+        return _draw_texts(img, texts)
 
     # Panneau compteur
     lines = [

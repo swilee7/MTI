@@ -1,6 +1,8 @@
 # Configuration de la pompe. Caméra recommandée : de profil, au niveau du sol.
 name: pushup
 display_name: Pompe
+category: Haut du corps
+description: "Corps aligné de la tête aux pieds, descendez la poitrine puis repoussez le sol."
 camera_view: "de profil, caméra au niveau du sol"
 primary_metric: elbow
 required_landmarks: [11, 12, 13, 14, 15, 16, 23, 24, 27, 28]

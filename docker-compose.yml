@@ -37,9 +37,6 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:8501:8501"
-    environment:
-      API_URL: "http://api:8000"              # depuis le conteneur web
-      PUBLIC_API_URL: "http://localhost:8000"  # depuis le navigateur (flux caméra)
     depends_on:
       api:
         condition: service_healthy

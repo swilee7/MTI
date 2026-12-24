@@ -14,3 +14,9 @@ data/raw/*
 *.mkv
 # Modèles MediaPipe téléchargés
 models/*.task
+# Interface web
+node_modules/
+services/web/dist/
+
+# Dérivés des jeux REHAB (licence académique) : régénérer avec coach.ml.rehab
+data/processed/rehab/

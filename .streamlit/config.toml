@@ -1,7 +1,0 @@
-# ENF-07 : l'interface n'écoute que sur la machine locale et n'envoie aucune statistique.
-[server]
-address = "localhost"
-headless = false
-
-[browser]
-gatherUsageStats = false

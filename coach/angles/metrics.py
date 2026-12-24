@@ -39,6 +39,12 @@ METRIC_NAMES = frozenset(
         "front_knee_over_toe",
         "lateral_tilt",
         "frontal_ratio",
+        "arm_raise",
+        "arm_elbow",
+        "shoulder_hike",
+        "arm_extension",
+        "leg_raise",
+        "leg_knee",
     ]
 )
 
@@ -71,6 +77,56 @@ class _Points:
         if ok_a and ok_b:
             return (a + b) / 2
         return a if ok_a else b
+
+
+def _limb_raises(pts: _Points, m: dict[str, float], view: str | None) -> None:
+    """Élévations d'un membre : le membre actif est le plus écarté du corps.
+
+    Indépendant du côté : les mêmes seuils servent à gauche et à droite.
+    """
+    # Bras écarté : angle hanche–épaule–coude le plus grand.
+    raises = (m["shoulder_left"], m["shoulder_right"])
+    if not np.all(np.isnan(raises)):
+        side = int(np.nanargmax(raises))
+        m["arm_raise"] = raises[side]
+        m["arm_elbow"] = (m["elbow_left"], m["elbow_right"])[side]
+        if view == "front":
+            # Épaule active plus haute que l'autre (> 0), en degrés.
+            act, oth = (L.L_SHOULDER, L.R_SHOULDER) if side == 0 else (L.R_SHOULDER, L.L_SHOULDER)
+            a, o = pts.p(act), pts.p(oth)
+            if not np.isnan(np.r_[a, o]).any():
+                m["shoulder_hike"] = float(np.degrees(np.arctan2(o[1] - a[1], abs(a[0] - o[0]) + 1e-9)))
+
+    # Jambe écartée : inclinaison hanche → cheville par rapport à la verticale.
+    legs = []
+    for hip_i, ank_i in ((L.L_HIP, L.L_ANKLE), (L.R_HIP, L.R_ANKLE)):
+        legs.append(inclination_from_vertical(pts.p(ank_i), pts.p(hip_i)))
+    if not np.all(np.isnan(legs)):
+        side = int(np.nanargmax(legs))
+        m["leg_raise"] = float(legs[side])
+        m["leg_knee"] = (m["knee_left"], m["knee_right"])[side]
+
+    # Bras tendu vers l'arrière, de profil : angle signé avec l'axe du tronc.
+    if view == "side":
+        facing = _facing(pts)
+        if facing:
+            exts = []
+            for sh_i, el_i, hip_i in ((L.L_SHOULDER, L.L_ELBOW, L.L_HIP), (L.R_SHOULDER, L.R_ELBOW, L.R_HIP)):
+                arm, trunk = pts.p(el_i) - pts.p(sh_i), pts.p(hip_i) - pts.p(sh_i)
+                cross = trunk[0] * arm[1] - trunk[1] * arm[0]
+                exts.append(float(np.degrees(np.arctan2(cross, float(np.dot(trunk, arm))))) * facing)
+            if not np.all(np.isnan(exts)):
+                m["arm_extension"] = float(np.nanmax(exts))
+
+
+def _facing(pts: _Points) -> float:
+    """+1 si la personne regarde vers la droite de l'image, -1 vers la gauche, 0 si inconnu."""
+    votes = 0.0
+    for heel_i, foot_i in ((L.L_HEEL, L.L_FOOT), (L.R_HEEL, L.R_FOOT)):
+        d = pts.p(foot_i) - pts.p(heel_i)
+        if not np.isnan(d).any():
+            votes += d[0]
+    return float(np.sign(votes))
 
 
 def compute_metrics(lm: np.ndarray, aspect: float = 4 / 3, vis_thr: float = VIS_THRESHOLD) -> dict[str, float]:
@@ -167,4 +223,5 @@ def compute_metrics(lm: np.ndarray, aspect: float = 4 / 3, vis_thr: float = VIS_
                 direction = 1.0 if foot[0] >= heel[0] else -1.0
                 m["front_knee_over_toe"] = (knee[0] - foot[0]) * direction / leg
 
+    _limb_raises(pts, m, view)
     return m

@@ -18,6 +18,7 @@ STATES = ("HAUT", "DESCENTE", "BAS", "REMONTEE")
 OPERATORS = ("<", "<=", ">", ">=")
 AGGREGATES = ("min", "max", "mean", "median")
 VIEWS = ("any", "front", "side")
+DIRECTIONS = ("decrease", "increase")
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,13 @@ class StateMachineConfig:
     min_partial_drop: float = 25.0
     partial_label: str = "Amplitude insuffisante"
     partial_message: str = "Augmente l'amplitude"
+    # Sens de l'angle pendant l'effort : "decrease" (squat, pompe, fente) ou
+    # "increase" (élévations). Les seuils sont toujours écrits en degrés réels.
+    direction: str = "decrease"
+
+    @property
+    def sign(self) -> float:
+        return 1.0 if self.direction == "decrease" else -1.0
 
 
 @dataclass(frozen=True)
@@ -63,7 +71,11 @@ class ExerciseConfig:
     required_landmarks: tuple[int, ...] = ()
     display_angles: tuple[str, ...] = ()
     ml_features: tuple[str, ...] = ()
+    ml_keypoints: bool = True  # False : exercice à un seul bras / jambe, classifieur indépendant du côté
     camera_view: str = ""
+    category: str = ""
+    description: str = ""
+    phase_labels: dict[str, str] = field(default_factory=dict, compare=False)
     source: Path | None = field(default=None, compare=False)
 
 
@@ -140,8 +152,14 @@ def parse_exercise(data: dict, source: Path | None = None) -> ExerciseConfig:
         min_partial_drop=float(sm_raw.get("min_partial_drop", 25)),
         partial_label=sm_raw.get("partial_label", "Amplitude insuffisante"),
         partial_message=sm_raw.get("partial_message", "Augmente l'amplitude"),
+        direction=sm_raw.get("direction", "decrease"),
     )
-    if not (sm.down < sm.rise < sm.up):
+    if sm.direction not in DIRECTIONS:
+        raise ValueError(f"{where} : direction doit être parmi {DIRECTIONS}")
+    if sm.direction == "increase":
+        if not (sm.up < sm.rise < sm.down):
+            raise ValueError(f"{where} : il faut up < rise < down dans state_machine (direction: increase)")
+    elif not (sm.down < sm.rise < sm.up):
         raise ValueError(f"{where} : il faut down < rise < up dans state_machine")
 
     rules = tuple(_parse_rule(r, where) for r in data.get("rules", []) or [])
@@ -154,6 +172,11 @@ def parse_exercise(data: dict, source: Path | None = None) -> ExerciseConfig:
     for m in display + features:
         _check_metric(m, where)
 
+    phases = dict(data.get("phase_labels", {}) or {})
+    unknown = set(phases) - set(STATES)
+    if unknown:
+        raise ValueError(f"{where} : états inconnus dans phase_labels : {sorted(unknown)}")
+
     return ExerciseConfig(
         name=name,
         display_name=data.get("display_name", name),
@@ -163,7 +186,11 @@ def parse_exercise(data: dict, source: Path | None = None) -> ExerciseConfig:
         required_landmarks=tuple(int(i) for i in data.get("required_landmarks", [])),
         display_angles=display,
         ml_features=features,
+        ml_keypoints=bool(data.get("ml_keypoints", True)),
         camera_view=data.get("camera_view", ""),
+        category=data.get("category", ""),
+        description=data.get("description", ""),
+        phase_labels=phases,
         source=source,
     )
 

@@ -1,0 +1,61 @@
+# Élévation latérale du bras (abduction). Caméra de face.
+# Seuils calés sur REHAB26-ViewAngles, vues à ±20° de face, répétitions jugées
+# correctes par un kinésithérapeute : repos 25–36°, amplitude 118–174° (10e–90e centile).
+name: arm_abduction
+display_name: Élévation latérale du bras
+category: Mobilité
+description: "Montez un bras tendu sur le côté, le plus haut possible sans forcer, puis redescendez lentement."
+camera_view: "de face"
+primary_metric: arm_raise     # bras le plus écarté du corps, gauche ou droit
+required_landmarks: [11, 12, 13, 14, 15, 16, 23, 24, 27, 28]
+
+state_machine:
+  direction: increase         # l'angle augmente pendant l'effort
+  up: 42
+  down: 100
+  rise: 92
+  hysteresis: 4
+  min_rep_duration: 0.8
+  min_partial_drop: 25
+  partial_label: "Bras pas assez haut"
+  partial_message: "Monte le bras plus haut"
+phase_labels: {HAUT: Repos, DESCENTE: Montée, BAS: Bras levé, REMONTEE: Descente}
+
+display_angles: [arm_raise, arm_elbow, trunk_inclination]
+
+rules:
+  - id: bent_arm
+    label: "Bras plié"
+    message: "Garde le bras tendu"
+    scope: frame
+    states: [DESCENTE, BAS, REMONTEE]
+    when:
+      - {metric: arm_elbow, op: "<", value: 125}
+    min_frames: 5
+    critical: true
+
+  - id: trunk_lean
+    label: "Buste incliné"
+    message: "Reste droit, sans pencher le buste"
+    scope: frame
+    states: [DESCENTE, BAS, REMONTEE]
+    view: front
+    when:
+      - {metric: trunk_inclination, op: ">", value: 14}
+    min_frames: 5
+    critical: true
+
+  # Les épaules montent aussi un peu dans une bonne exécution : simple conseil.
+  - id: shoulder_hike
+    label: "Épaule haussée"
+    message: "Relâche l'épaule vers le bas"
+    scope: frame
+    states: [DESCENTE, BAS]
+    view: front
+    when:
+      - {metric: shoulder_hike, op: ">", value: 12}
+    min_frames: 5
+    critical: false
+
+ml_features: [arm_raise, arm_elbow, shoulder_hike, trunk_inclination, lateral_tilt]
+ml_keypoints: false           # appris sur le bras droit, valable des deux côtés

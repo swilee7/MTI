@@ -1,6 +1,5 @@
 # Environnement de développement local (Python 3.10 – 3.12) : toutes les dépendances.
 # Les images Docker utilisent les fichiers de requirements/ séparément.
 -r requirements/trainer.txt
--r requirements/web.txt
 # Optionnel : alertes vocales hors ligne de l'application de bureau (EF-15)
 # pyttsx3>=2.90

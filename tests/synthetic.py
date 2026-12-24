@@ -71,6 +71,43 @@ def squat_front(knee_y_drop: float = 0.05, valgus_ratio: float = 1.0) -> np.ndar
     return _to_lm(pts)
 
 
+def raise_front(arm: float = 20.0, leg: float = 5.0, bend: float = 175.0, side: str = "right") -> np.ndarray:
+    """Debout de face : un bras écarté de ``arm``° et une jambe de ``leg``° (côté ``side``), coude à ``bend``°."""
+    cx, s = 0.65, 1 if side == "left" else -1
+    pts = {L.NOSE: np.array([cx, 0.15])}
+
+    def out(sg, deg):
+        return np.array([sg * math.sin(math.radians(deg)), math.cos(math.radians(deg))])
+
+    for sg, (sh, el, wr, hp, kn, an, he, fo) in (
+        (1, (L.L_SHOULDER, L.L_ELBOW, L.L_WRIST, L.L_HIP, L.L_KNEE, L.L_ANKLE, L.L_HEEL, L.L_FOOT)),
+        (-1, (L.R_SHOULDER, L.R_ELBOW, L.R_WRIST, L.R_HIP, L.R_KNEE, L.R_ANKLE, L.R_HEEL, L.R_FOOT)),
+    ):
+        a, g, b = (arm, leg, bend) if sg == s else (15.0, 3.0, 175.0)
+        pts[hp] = np.array([cx + sg * 0.08, 0.5])
+        pts[sh] = np.array([cx + sg * 0.08, 0.25])
+        pts[el] = pts[sh] + 0.12 * out(sg, a)
+        pts[wr] = pts[el] + 0.11 * out(sg, a + 180 - b)
+        pts[kn] = pts[hp] + 0.2 * out(sg, g)
+        pts[an] = pts[hp] + 0.4 * out(sg, g)
+        pts[he], pts[fo] = pts[an] + [0, 0.02], pts[an] + [sg * 0.01, 0.03]
+    return _to_lm(pts)
+
+
+def arm_back_side(ext: float = 0.0, trunk: float = 3.0, facing: int = 1) -> np.ndarray:
+    """Debout de profil : bras reculé de ``ext``° par rapport au tronc."""
+    lm = squat_side(178, trunk=trunk)
+    xy = lm[:, :2] * [ASPECT, 1]
+    sh, hip = xy[L.L_SHOULDER].copy(), xy[L.L_HIP].copy()
+    arm = _rot((hip - sh) / np.linalg.norm(hip - sh), ext)  # regard vers +x : l'arrière est vers -x
+    for el, wr in ((L.L_ELBOW, L.L_WRIST), (L.R_ELBOW, L.R_WRIST)):
+        xy[el], xy[wr] = sh + 0.12 * arm, sh + 0.23 * arm
+    if facing < 0:
+        xy[:, 0] = ASPECT - xy[:, 0]
+    lm[:, :2] = xy / [ASPECT, 1]
+    return lm
+
+
 def rep_angles(n_reps: int, top: float = 175, bottom: float = 80, fps: float = 30, rep_s: float = 2.0, pause_s: float = 0.5):
     """Série d'angles (t, angle) : ``n_reps`` cycles complets haut → bas → haut."""
     out, t = [], 0.0

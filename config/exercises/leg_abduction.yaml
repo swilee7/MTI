@@ -1,0 +1,48 @@
+# Élévation latérale de la jambe (abduction de hanche). Caméra de face.
+# Seuils calés sur REHAB24-6 (vues de face).
+name: leg_abduction
+display_name: Élévation latérale de la jambe
+category: Mobilité
+description: "Debout, écartez une jambe tendue sur le côté sans pencher le buste, puis ramenez-la. Tenez-vous si besoin."
+camera_view: "de face"
+primary_metric: leg_raise     # jambe la plus écartée de la verticale, gauche ou droite
+required_landmarks: [11, 12, 23, 24, 25, 26, 27, 28]
+
+state_machine:
+  direction: increase
+  up: 14
+  down: 28
+  rise: 25
+  hysteresis: 2
+  min_rep_duration: 0.8
+  min_partial_drop: 7
+  partial_label: "Jambe pas assez écartée"
+  partial_message: "Écarte davantage la jambe"
+phase_labels: {HAUT: Repos, DESCENTE: Montée, BAS: Jambe levée, REMONTEE: Descente}
+
+display_angles: [leg_raise, trunk_inclination]
+
+rules:
+  - id: trunk_lean
+    label: "Buste incliné"
+    message: "Reste droit, sans pencher le buste"
+    scope: frame
+    states: [DESCENTE, BAS, REMONTEE]
+    view: front
+    when:
+      - {metric: trunk_inclination, op: ">", value: 20}
+    min_frames: 5
+    critical: true
+
+  - id: bent_knee
+    label: "Jambe pliée"
+    message: "Garde la jambe tendue"
+    scope: frame
+    states: [DESCENTE, BAS, REMONTEE]
+    when:
+      - {metric: leg_knee, op: "<", value: 150}
+    min_frames: 5
+    critical: true
+
+ml_features: [leg_raise, leg_knee, trunk_inclination, lateral_tilt]
+ml_keypoints: false

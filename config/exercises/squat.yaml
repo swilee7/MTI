@@ -3,6 +3,8 @@
 # de face pour détecter le valgus (genoux qui rentrent).
 name: squat
 display_name: Squat
+category: Bas du corps
+description: "Pieds à largeur d'épaules, descendez les hanches vers l'arrière puis remontez."
 camera_view: "de profil (ou de face pour le contrôle des genoux)"
 primary_metric: knee          # angle qui pilote la machine à états
 required_landmarks: [11, 12, 23, 24, 25, 26, 27, 28]
